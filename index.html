@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Renderlite — by OIRAVEN</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    canvas {
+      display: block;
+      outline: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+  <div class="max-w-7xl mx-auto px-4 py-5 flex flex-col gap-4 min-h-screen">
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white">Renderlite</h1>
+          <span class="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-[11px] font-medium text-slate-300">by OIRAVEN</span>
+        </div>
+        <p class="text-xs sm:text-sm text-slate-400 mt-0.5">Unggah atau seret file <span class="font-mono text-slate-300">.glb</span> / <span class="font-mono text-slate-300">.gltf</span> untuk pratinjau 3D interaktif langsung di browser.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <label for="fileInput" class="cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs sm:text-sm font-semibold transition shadow-sm">
+          <span>Pilih File GLB / GLTF</span>
+        </label>
+        <input id="fileInput" type="file" accept=".glb,.gltf,.bin,.png,.jpg,.jpeg,.webp" multiple class="hidden" />
+        <button id="screenshotBtn" type="button" class="px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs sm:text-sm font-medium text-slate-200 transition">
+          Simpan PNG (Transparan)
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1">
+      <!-- 3D Viewport -->
+      <div class="lg:col-span-9 flex flex-col">
+        <div id="viewportWrap" class="relative w-full h-[420px] sm:h-[540px] lg:h-[620px] rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden shadow-xl">
+          <div id="canvasHost" class="w-full h-full"></div>
+
+          <!-- Top-left Model Badge -->
+          <div class="absolute top-3 left-3 pointer-events-none flex flex-wrap items-center gap-2">
+            <span id="modelNameBadge" class="px-3 py-1.5 rounded-lg bg-slate-950/75 backdrop-blur-md border border-slate-800 text-xs font-medium text-slate-200">
+              Belum ada model
+            </span>
+          </div>
+
+          <!-- Bottom-left Controls Hint -->
+          <div class="absolute bottom-3 left-3 pointer-events-none hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-950/70 backdrop-blur-md border border-slate-800 text-[11px] text-slate-300">
+            <span>Klik kiri + seret: Putar</span>
+            <span class="text-slate-600">•</span>
+            <span>Scroll: Zoom</span>
+            <span class="text-slate-600">•</span>
+            <span>Klik kanan + seret: Geser</span>
+          </div>
+
+          <!-- Empty State Overlay -->
+          <div id="emptyStateOverlay" class="absolute inset-0 z-10 flex items-center justify-center p-6 pointer-events-none">
+            <div class="bg-slate-950/80 backdrop-blur-md border border-slate-800 rounded-2xl px-6 py-5 max-w-sm text-center pointer-events-auto shadow-lg">
+              <p class="text-sm font-semibold text-white">Belum ada model 3D dimuat</p>
+              <p class="text-xs text-slate-400 mt-1.5">Seret file <span class="font-mono text-slate-300">.glb</span> atau <span class="font-mono text-slate-300">.gltf</span> ke area ini, atau klik tombol di bawah untuk memilih file.</p>
+              <label for="fileInput" class="mt-4 inline-flex items-center justify-center px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold cursor-pointer transition">
+                Pilih File GLB / GLTF
+              </label>
+            </div>
+          </div>
+
+          <!-- Drag & Drop Overlay -->
+          <div id="dropOverlay" class="hidden absolute inset-0 z-20 bg-sky-500/20 backdrop-blur-sm border-2 border-dashed border-sky-400 rounded-2xl flex items-center justify-center p-6">
+            <div class="bg-slate-950/90 px-6 py-4 rounded-2xl border border-sky-400/50 text-center">
+              <p class="text-base font-semibold text-white">Lepaskan file .glb atau .gltf di sini</p>
+              <p class="text-xs text-slate-400 mt-1">Untuk .gltf dengan file eksternal (.bin/tekstur), seret semua filenya bersamaan.</p>
+            </div>
+          </div>
+
+          <!-- Error / Loading Overlay -->
+          <div id="statusOverlay" class="hidden absolute inset-0 z-10 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-6">
+            <div class="bg-slate-900 border border-slate-700 rounded-2xl px-5 py-4 max-w-md text-center">
+              <p id="statusText" class="text-sm font-medium text-slate-100">Memuat model 3D...</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sidebar Controls -->
+      <aside class="lg:col-span-3 flex flex-col gap-4">
+        <!-- Camera & Display -->
+        <section class="bg-slate-900 rounded-2xl border border-slate-800 p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Tampilan &amp; Kamera</h2>
+            <button id="resetCamBtn" type="button" class="text-xs font-medium text-sky-400 hover:text-sky-300">Reset Kamera</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button id="autoRotateBtn" type="button" class="px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition">
+              Putar: Mati
+            </button>
+            <button id="wireframeBtn" type="button" class="px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition">
+              Wireframe: Mati
+            </button>
+            <button id="shadowBtn" type="button" class="px-3 py-2 rounded-xl border border-sky-500/50 bg-sky-500/15 text-xs font-medium text-sky-300 transition">
+              Bayangan: Aktif
+            </button>
+            <button id="gridBtn" type="button" class="px-3 py-2 rounded-xl border border-sky-500/50 bg-sky-500/15 text-xs font-medium text-sky-300 transition">
+              Grid: Aktif
+            </button>
+          </div>
+
+          <div>
+            <label for="shaderSelect" class="text-xs text-slate-400 block mb-1.5">Mode Shader</label>
+            <select id="shaderSelect" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500">
+              <option value="pbr">PBR Studio (Default)</option>
+              <option value="clay">Clay / Matte (Fokus Shadow)</option>
+              <option value="toon">Toon / Cel Shader</option>
+              <option value="normal">Normal Shader</option>
+            </select>
+          </div>
+
+          <div id="pbrLightColorWrap">
+            <span class="text-xs text-slate-400 block mb-1.5">Warna Lighting (PBR Studio)</span>
+            <div class="flex items-center gap-2">
+              <button type="button" data-light="#FFFBEB" class="light-preset w-6 h-6 rounded-md border border-slate-600 bg-[#FFFBEB]" title="Warm Studio"></button>
+              <button type="button" data-light="#FFFFFF" class="light-preset w-6 h-6 rounded-md border border-slate-600 bg-[#FFFFFF]" title="Netral"></button>
+              <button type="button" data-light="#DBEAFE" class="light-preset w-6 h-6 rounded-md border border-slate-600 bg-[#DBEAFE]" title="Cool Daylight"></button>
+              <button type="button" data-light="#FED7AA" class="light-preset w-6 h-6 rounded-md border border-slate-600 bg-[#FED7AA]" title="Golden"></button>
+              <button type="button" data-light="#CDE6E3" class="light-preset w-6 h-6 rounded-md border border-slate-600 bg-[#CDE6E3]" title="Mint"></button>
+              <input id="lightColorPicker" type="color" value="#FFFBEB" aria-label="Warna lighting PBR Studio" class="w-8 h-6 rounded-md bg-transparent border border-slate-700 cursor-pointer ml-auto" />
+            </div>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <span class="text-slate-400">Intensitas Cahaya</span>
+              <span id="lightVal" class="font-mono text-slate-200">1.2</span>
+            </div>
+            <input id="lightSlider" type="range" min="0.2" max="3" step="0.1" value="1.2" class="w-full accent-sky-400 cursor-pointer" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <span class="text-slate-400">Intensitas Bayangan</span>
+              <span id="shadowVal" class="font-mono text-slate-200">0.45</span>
+            </div>
+            <input id="shadowSlider" type="range" min="0" max="1" step="0.05" value="0.45" class="w-full accent-sky-400 cursor-pointer" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <span class="text-slate-400">Field of View (FOV)</span>
+              <span id="fovVal" class="font-mono text-slate-200">45°</span>
+            </div>
+            <input id="fovSlider" type="range" min="15" max="90" step="1" value="45" class="w-full accent-sky-400 cursor-pointer" />
+          </div>
+
+          <div>
+            <span class="text-xs text-slate-400 block mb-2">Latar Belakang</span>
+            <div class="flex items-center gap-2">
+              <button type="button" data-bg="#0F172A" class="bg-preset w-7 h-7 rounded-lg border-2 border-sky-400 bg-[#0F172A]" title="Gelap"></button>
+              <button type="button" data-bg="#334155" class="bg-preset w-7 h-7 rounded-lg border border-slate-600 bg-[#334155]" title="Abu-abu"></button>
+              <button type="button" data-bg="#F1F5F9" class="bg-preset w-7 h-7 rounded-lg border border-slate-600 bg-[#F1F5F9]" title="Terang"></button>
+              <button type="button" data-bg="#CDE6E3" class="bg-preset w-7 h-7 rounded-lg border border-slate-600 bg-[#CDE6E3]" title="Pantone P 121-2 U"></button>
+              <input id="bgColorPicker" type="color" value="#0F172A" aria-label="Warna latar kustom" class="w-8 h-7 rounded-lg bg-transparent border border-slate-700 cursor-pointer ml-auto" />
+            </div>
+          </div>
+
+          <div>
+            <label for="pngResSelect" class="text-xs text-slate-400 block mb-1.5">Resolusi Ekspor PNG</label>
+            <select id="pngResSelect" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500">
+              <option value="2560" selected>Tinggi — 2K (2560 px)</option>
+              <option value="3840">Ultra — 4K (3840 px)</option>
+              <option value="1920">Full HD (1920 px)</option>
+              <option value="screen">Sesuai Layar (1x)</option>
+            </select>
+          </div>
+        </section>
+
+        <!-- Animation Controls -->
+        <section id="animSection" class="bg-slate-900 rounded-2xl border border-slate-800 p-4 space-y-2.5 hidden">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Animasi Model</h2>
+            <button id="animPlayBtn" type="button" class="text-xs font-semibold text-sky-400 hover:text-sky-300">Jeda</button>
+          </div>
+          <select id="animSelect" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500"></select>
+        </section>
+
+        <!-- Model Stats (Collapsible, Collapsed by Default) -->
+        <section class="bg-slate-900 rounded-2xl border border-slate-800 p-4">
+          <button id="modelInfoToggle" type="button" aria-expanded="false" class="w-full flex items-center justify-between text-left group">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 group-hover:text-slate-200 transition">Informasi Model</h2>
+            <svg id="modelInfoChevron" class="w-4 h-4 text-slate-400 transition-transform duration-200" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+            </svg>
+          </button>
+          <div id="modelInfoBody" class="space-y-2 text-xs pt-3 hidden">
+            <div class="flex justify-between gap-2">
+              <span class="text-slate-400">Mesh</span>
+              <span id="statMeshes" class="font-mono font-semibold text-slate-100">0</span>
+            </div>
+            <div class="flex justify-between gap-2">
+              <span class="text-slate-400">Vertex</span>
+              <span id="statVertices" class="font-mono font-semibold text-slate-100">0</span>
+            </div>
+            <div class="flex justify-between gap-2">
+              <span class="text-slate-400">Triangle</span>
+              <span id="statTriangles" class="font-mono font-semibold text-slate-100">0</span>
+            </div>
+            <div class="flex justify-between gap-2">
+              <span class="text-slate-400">Material</span>
+              <span id="statMaterials" class="font-mono font-semibold text-slate-100">0</span>
+            </div>
+            <div class="flex justify-between gap-2">
+              <span class="text-slate-400">Animasi</span>
+              <span id="statAnims" class="font-mono font-semibold text-slate-100">0</span>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <!-- Footer -->
+    <footer class="pt-2 pb-1 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <span>Renderlite — by <span class="text-slate-300 font-medium">OIRAVEN</span></span>
+      <span class="font-mono text-slate-400">Beta 1.4</span>
+    </footer>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200 bg-slate-800 border border-slate-700 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg">
+    Siap
+  </div>
+
+  <script>
+    (function () {
+      const host = document.getElementById('canvasHost');
+      const viewportWrap = document.getElementById('viewportWrap');
+      const dropOverlay = document.getElementById('dropOverlay');
+      const statusOverlay = document.getElementById('statusOverlay');
+      const statusText = document.getElementById('statusText');
+
+      const els = {
+        fileInput: document.getElementById('fileInput'),
+        emptyStateOverlay: document.getElementById('emptyStateOverlay'),
+        screenshotBtn: document.getElementById('screenshotBtn'),
+        modelNameBadge: document.getElementById('modelNameBadge'),
+        resetCamBtn: document.getElementById('resetCamBtn'),
+        autoRotateBtn: document.getElementById('autoRotateBtn'),
+        wireframeBtn: document.getElementById('wireframeBtn'),
+        shadowBtn: document.getElementById('shadowBtn'),
+        gridBtn: document.getElementById('gridBtn'),
+        shaderSelect: document.getElementById('shaderSelect'),
+        pbrLightColorWrap: document.getElementById('pbrLightColorWrap'),
+        lightColorPicker: document.getElementById('lightColorPicker'),
+        pngResSelect: document.getElementById('pngResSelect'),
+        lightSlider: document.getElementById('lightSlider'),
+        lightVal: document.getElementById('lightVal'),
+        shadowSlider: document.getElementById('shadowSlider'),
+        shadowVal: document.getElementById('shadowVal'),
+        fovSlider: document.getElementById('fovSlider'),
+        fovVal: document.getElementById('fovVal'),
+        bgColorPicker: document.getElementById('bgColorPicker'),
+        animSection: document.getElementById('animSection'),
+        animSelect: document.getElementById('animSelect'),
+        animPlayBtn: document.getElementById('animPlayBtn'),
+        statMeshes: document.getElementById('statMeshes'),
+        statVertices: document.getElementById('statVertices'),
+        statTriangles: document.getElementById('statTriangles'),
+        statMaterials: document.getElementById('statMaterials'),
+        statAnims: document.getElementById('statAnims'),
+        modelInfoToggle: document.getElementById('modelInfoToggle'),
+        modelInfoBody: document.getElementById('modelInfoBody'),
+        modelInfoChevron: document.getElementById('modelInfoChevron'),
+        toast: document.getElementById('toast')
+      };
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#0F172A');
+
+      const camera = new THREE.PerspectiveCamera(45, host.clientWidth / Math.max(1, host.clientHeight), 0.01, 2000);
+      camera.position.set(3.2, 2.2, 3.8);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(host.clientWidth, host.clientHeight);
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      host.appendChild(renderer.domElement);
+
+      // Procedural Studio Environment Map for rich PBR reflections
+      (function setupStudioEnv() {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const envScene = new THREE.Scene();
+        envScene.background = new THREE.Color(0x1e293b);
+        const panelMat1 = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const panelMat2 = new THREE.MeshBasicMaterial({ color: 0xbae6fd });
+        const panelMat3 = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+        const topPanel = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), panelMat1);
+        topPanel.position.set(0, 6, 0);
+        topPanel.rotation.x = Math.PI / 2;
+        envScene.add(topPanel);
+        const leftPanel = new THREE.Mesh(new THREE.PlaneGeometry(8, 6), panelMat2);
+        leftPanel.position.set(-6, 2, 0);
+        leftPanel.rotation.y = Math.PI / 2;
+        envScene.add(leftPanel);
+        const rightPanel = new THREE.Mesh(new THREE.PlaneGeometry(8, 6), panelMat3);
+        rightPanel.position.set(6, 2, 0);
+        rightPanel.rotation.y = -Math.PI / 2;
+        envScene.add(rightPanel);
+        scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+        pmrem.dispose();
+        panelMat1.dispose();
+        panelMat2.dispose();
+        panelMat3.dispose();
+      })();
+
+      function FallbackOrbitControls(cam, dom) {
+        this.camera = cam;
+        this.domElement = dom;
+        this.target = new THREE.Vector3(0, 0, 0);
+        this.enableDamping = true;
+        this.dampingFactor = 0.06;
+        this.autoRotate = false;
+        this.autoRotateSpeed = 1.6;
+        const spherical = new THREE.Spherical();
+        const offset = new THREE.Vector3();
+        let dragging = false;
+        let panMode = false;
+        let prevX = 0, prevY = 0;
+
+        this.update = () => {
+          offset.copy(this.camera.position).sub(this.target);
+          spherical.setFromVector3(offset);
+          if (this.autoRotate && !dragging) {
+            spherical.theta -= 0.005 * this.autoRotateSpeed;
+          }
+          spherical.phi = Math.max(0.05, Math.min(Math.PI - 0.05, spherical.phi));
+          spherical.radius = Math.max(0.2, Math.min(500, spherical.radius));
+          offset.setFromSpherical(spherical);
+          this.camera.position.copy(this.target).add(offset);
+          this.camera.lookAt(this.target);
+        };
+
+        dom.addEventListener('pointerdown', e => {
+          dragging = true;
+          panMode = e.button === 2 || e.shiftKey;
+          prevX = e.clientX;
+          prevY = e.clientY;
+        });
+        window.addEventListener('pointerup', () => { dragging = false; });
+        window.addEventListener('pointermove', e => {
+          if (!dragging) return;
+          const dx = e.clientX - prevX;
+          const dy = e.clientY - prevY;
+          prevX = e.clientX;
+          prevY = e.clientY;
+          offset.copy(this.camera.position).sub(this.target);
+          spherical.setFromVector3(offset);
+          if (panMode) {
+            const dist = offset.length();
+            const panX = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 0).multiplyScalar(-dx * dist * 0.0015);
+            const panY = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 1).multiplyScalar(dy * dist * 0.0015);
+            this.target.add(panX).add(panY);
+            this.camera.position.add(panX).add(panY);
+          } else {
+            spherical.theta -= dx * 0.007;
+            spherical.phi -= dy * 0.007;
+            spherical.phi = Math.max(0.05, Math.min(Math.PI - 0.05, spherical.phi));
+            offset.setFromSpherical(spherical);
+            this.camera.position.copy(this.target).add(offset);
+            this.camera.lookAt(this.target);
+          }
+        });
+        dom.addEventListener('wheel', e => {
+          e.preventDefault();
+          offset.copy(this.camera.position).sub(this.target);
+          offset.multiplyScalar(e.deltaY > 0 ? 1.1 : 0.9);
+          this.camera.position.copy(this.target).add(offset);
+        }, { passive: false });
+        dom.addEventListener('contextmenu', e => e.preventDefault());
+      }
+
+      const ControlsCtor = typeof THREE.OrbitControls === 'function' ? THREE.OrbitControls : FallbackOrbitControls;
+      const controls = new ControlsCtor(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.autoRotate = false;
+      controls.autoRotateSpeed = 1.6;
+
+      // Lights
+      const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x334155, 0.75);
+      scene.add(hemiLight);
+
+      const dirLight1 = new THREE.DirectionalLight(0xfffbeb, 1.4);
+      dirLight1.position.set(5, 8, 6);
+      dirLight1.castShadow = true;
+      dirLight1.shadow.mapSize.width = 2048;
+      dirLight1.shadow.mapSize.height = 2048;
+      dirLight1.shadow.bias = -0.0005;
+      dirLight1.shadow.normalBias = 0.025;
+      scene.add(dirLight1);
+      scene.add(dirLight1.target);
+
+      const dirLight2 = new THREE.DirectionalLight(0x93c5fd, 0.55);
+      dirLight2.position.set(-5, 4, -5);
+      scene.add(dirLight2);
+
+      // Shadow Catcher Ground Plane
+      const shadowGeo = new THREE.PlaneGeometry(40, 40);
+      const shadowMat = new THREE.ShadowMaterial({ opacity: 0.45 });
+      const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
+      shadowPlane.rotation.x = -Math.PI / 2;
+      shadowPlane.position.y = 0.001;
+      shadowPlane.receiveShadow = true;
+      scene.add(shadowPlane);
+
+      // Grid
+      const gridHelper = new THREE.GridHelper(10, 20, 0x475569, 0x1e293b);
+      scene.add(gridHelper);
+
+      let currentRoot = null;
+      let mixer = null;
+      let activeAction = null;
+      let animations = [];
+      let isWireframe = false;
+      let isGridVisible = true;
+      let isShadowEnabled = true;
+      let currentShaderMode = 'pbr';
+      const originalMaterials = new Map();
+      let isAnimPlaying = true;
+      let toastTimer = null;
+      const clock = new THREE.Clock();
+
+      function showToast(msg) {
+        els.toast.textContent = msg;
+        els.toast.classList.remove('opacity-0', 'translate-y-2');
+        els.toast.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          els.toast.classList.add('opacity-0', 'translate-y-2');
+          els.toast.classList.remove('opacity-100', 'translate-y-0');
+        }, 2000);
+      }
+
+      function clearCurrentModel() {
+        if (mixer) {
+          mixer.stopAllAction();
+          mixer = null;
+        }
+        activeAction = null;
+        animations = [];
+        originalMaterials.clear();
+        if (currentRoot) {
+          scene.remove(currentRoot);
+          currentRoot.traverse(obj => {
+            if (obj.geometry) obj.geometry.dispose();
+            if (obj.material) {
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              mats.forEach(m => {
+                if (m.map) m.map.dispose();
+                m.dispose();
+              });
+            }
+          });
+          currentRoot = null;
+        }
+      }
+
+      function fitCameraToObject(object) {
+        const box = new THREE.Box3().setFromObject(object);
+        if (box.isEmpty()) return;
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+
+        // Center model on X/Z and place bottom on Y=0
+        object.position.x -= center.x;
+        object.position.z -= center.z;
+        object.position.y -= box.min.y;
+
+        const maxDim = Math.max(size.x, size.y, size.z, 0.1);
+        const fov = camera.fov * (Math.PI / 180);
+        let dist = Math.abs(maxDim / (2 * Math.tan(fov / 2))) * 1.65;
+
+        camera.near = Math.max(0.001, dist / 500);
+        camera.far = Math.max(1000, dist * 50);
+        camera.updateProjectionMatrix();
+
+        const targetY = size.y * 0.5;
+        controls.target.set(0, targetY, 0);
+        camera.position.set(dist * 0.75, targetY + dist * 0.45, dist * 0.95);
+        controls.update();
+
+        // Fit shadow frustum & ground plane to model scale
+        const shadowExtent = Math.max(maxDim * 1.4, 2);
+        dirLight1.position.set(shadowExtent * 1.2, shadowExtent * 1.8, shadowExtent * 1.3);
+        dirLight1.target.position.set(0, targetY, 0);
+        dirLight1.shadow.camera.left = -shadowExtent;
+        dirLight1.shadow.camera.right = shadowExtent;
+        dirLight1.shadow.camera.top = shadowExtent;
+        dirLight1.shadow.camera.bottom = -shadowExtent;
+        dirLight1.shadow.camera.near = 0.1;
+        dirLight1.shadow.camera.far = shadowExtent * 8;
+        dirLight1.shadow.camera.updateProjectionMatrix();
+
+        shadowPlane.scale.setScalar(Math.max(1, shadowExtent / 10));
+      }
+
+      function applyShaderMode(mode) {
+        currentShaderMode = mode;
+        if (mode === 'pbr') {
+          els.pbrLightColorWrap.classList.remove('hidden');
+          dirLight1.color.set(els.lightColorPicker.value);
+        } else {
+          els.pbrLightColorWrap.classList.add('hidden');
+          dirLight1.color.set('#FFFBEB');
+        }
+        if (!currentRoot) return;
+        currentRoot.traverse(obj => {
+          if (!obj.isMesh) return;
+          const orig = originalMaterials.get(obj.uuid);
+          if (!orig) return;
+          if (mode === 'pbr') {
+            obj.material = orig;
+          } else if (mode === 'clay') {
+            obj.material = new THREE.MeshStandardMaterial({
+              color: 0xe2e8f0,
+              roughness: 0.82,
+              metalness: 0.05
+            });
+          } else if (mode === 'toon') {
+            const baseCol = (!Array.isArray(orig) && orig.color) ? orig.color.clone() : new THREE.Color(0x38bdf8);
+            obj.material = new THREE.MeshToonMaterial({ color: baseCol });
+          } else if (mode === 'normal') {
+            obj.material = new THREE.MeshNormalMaterial();
+          }
+        });
+        applyWireframe(isWireframe);
+      }
+
+      function applyWireframe(enabled) {
+        isWireframe = enabled;
+        if (currentRoot) {
+          currentRoot.traverse(obj => {
+            if (obj.isMesh && obj.material) {
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              mats.forEach(m => { m.wireframe = enabled; });
+            }
+          });
+        }
+        els.wireframeBtn.textContent = enabled ? 'Wireframe: Aktif' : 'Wireframe: Mati';
+        els.wireframeBtn.className = enabled
+          ? 'px-3 py-2 rounded-xl border border-sky-500/50 bg-sky-500/15 text-xs font-medium text-sky-300 transition'
+          : 'px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition';
+      }
+
+      function updateStats(root, animList) {
+        let meshes = 0;
+        let vertices = 0;
+        let triangles = 0;
+        const matSet = new Set();
+
+        root.traverse(obj => {
+          if (obj.isMesh && obj.geometry) {
+            meshes++;
+            const pos = obj.geometry.attributes.position;
+            if (pos) vertices += pos.count;
+            if (obj.geometry.index) {
+              triangles += obj.geometry.index.count / 3;
+            } else if (pos) {
+              triangles += pos.count / 3;
+            }
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach(m => { if (m) matSet.add(m.uuid); });
+          }
+        });
+
+        els.statMeshes.textContent = meshes.toLocaleString('id-ID');
+        els.statVertices.textContent = Math.round(vertices).toLocaleString('id-ID');
+        els.statTriangles.textContent = Math.round(triangles).toLocaleString('id-ID');
+        els.statMaterials.textContent = matSet.size.toLocaleString('id-ID');
+        els.statAnims.textContent = (animList ? animList.length : 0).toLocaleString('id-ID');
+      }
+
+      function setupAnimations(root, animList) {
+        animations = animList || [];
+        els.animSelect.innerHTML = '';
+        if (animations.length === 0) {
+          els.animSection.classList.add('hidden');
+          return;
+        }
+        els.animSection.classList.remove('hidden');
+        mixer = new THREE.AnimationMixer(root);
+        animations.forEach((clip, idx) => {
+          const opt = document.createElement('option');
+          opt.value = String(idx);
+          opt.textContent = clip.name || ('Animasi ' + (idx + 1));
+          els.animSelect.appendChild(opt);
+        });
+        playAnimationIndex(0);
+      }
+
+      function playAnimationIndex(idx) {
+        if (!mixer || !animations[idx]) return;
+        if (activeAction) activeAction.stop();
+        activeAction = mixer.clipAction(animations[idx]);
+        activeAction.play();
+        isAnimPlaying = true;
+        els.animPlayBtn.textContent = 'Jeda';
+      }
+
+      function setModelScene(root, label, animList) {
+        clearCurrentModel();
+        currentRoot = root;
+        scene.add(root);
+        root.traverse(obj => {
+          if (obj.isMesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            if (obj.material) {
+              originalMaterials.set(obj.uuid, obj.material);
+            }
+          }
+        });
+        fitCameraToObject(root);
+        applyShaderMode(currentShaderMode);
+        applyWireframe(isWireframe);
+        updateStats(root, animList);
+        setupAnimations(root, animList);
+        els.modelNameBadge.textContent = label;
+        els.emptyStateOverlay.classList.add('hidden');
+      }
+
+      function handleFiles(fileList) {
+        const files = Array.from(fileList || []);
+        if (files.length === 0) return;
+
+        const mainFile = files.find(f => /\.(glb|gltf)$/i.test(f.name));
+        if (!mainFile) {
+          showToast('Pilih file berformat .glb atau .gltf');
+          return;
+        }
+
+        statusText.textContent = 'Memuat ' + mainFile.name + '...';
+        statusOverlay.classList.remove('hidden');
+
+        const fileMap = new Map();
+        const blobUrls = [];
+        files.forEach(f => {
+          const url = URL.createObjectURL(f);
+          blobUrls.push(url);
+          fileMap.set(f.name, url);
+        });
+
+        const manager = new THREE.LoadingManager();
+        manager.setURLModifier(url => {
+          const clean = url.split('/').pop().split('\\').pop();
+          if (fileMap.has(clean)) return fileMap.get(clean);
+          return url;
+        });
+
+        const loader = new THREE.GLTFLoader(manager);
+        const mainUrl = fileMap.get(mainFile.name);
+
+        loader.load(
+          mainUrl,
+          gltf => {
+            statusOverlay.classList.add('hidden');
+            setModelScene(gltf.scene, mainFile.name, gltf.animations);
+            showToast('Berhasil memuat ' + mainFile.name);
+            blobUrls.forEach(u => URL.revokeObjectURL(u));
+          },
+          undefined,
+          err => {
+            statusOverlay.classList.add('hidden');
+            showToast('Gagal memuat model: pastikan file .glb/.gltf valid');
+            blobUrls.forEach(u => URL.revokeObjectURL(u));
+          }
+        );
+      }
+
+      // Event Listeners
+      els.fileInput.addEventListener('change', e => {
+        handleFiles(e.target.files);
+        e.target.value = '';
+      });
+
+      els.resetCamBtn.addEventListener('click', () => {
+        if (currentRoot) fitCameraToObject(currentRoot);
+      });
+
+      els.autoRotateBtn.addEventListener('click', () => {
+        controls.autoRotate = !controls.autoRotate;
+        els.autoRotateBtn.textContent = controls.autoRotate ? 'Putar: Aktif' : 'Putar: Mati';
+        els.autoRotateBtn.className = controls.autoRotate
+          ? 'px-3 py-2 rounded-xl border border-sky-500/50 bg-sky-500/15 text-xs font-medium text-sky-300 transition'
+          : 'px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition';
+      });
+
+      els.wireframeBtn.addEventListener('click', () => {
+        applyWireframe(!isWireframe);
+      });
+
+      els.shadowBtn.addEventListener('click', () => {
+        isShadowEnabled = !isShadowEnabled;
+        renderer.shadowMap.enabled = isShadowEnabled;
+        dirLight1.castShadow = isShadowEnabled;
+        shadowPlane.visible = isShadowEnabled;
+        els.shadowBtn.textContent = isShadowEnabled ? 'Bayangan: Aktif' : 'Bayangan: Mati';
+        els.shadowBtn.className = isShadowEnabled
+          ? 'px-3 py-2 rounded-xl border border-sky-500/50 bg-sky-500/15 text-xs font-medium text-sky-300 transition'
+          : 'px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition';
+      });
+
+      els.gridBtn.addEventListener('click', () => {
+        isGridVisible = !isGridVisible;
+        gridHelper.visible = isGridVisible;
+        els.gridBtn.textContent = isGridVisible ? 'Grid: Aktif' : 'Grid: Mati';
+        els.gridBtn.className = isGridVisible
+          ? 'px-3 py-2 rounded-xl border border-sky-500/50 bg-sky-500/15 text-xs font-medium text-sky-300 transition'
+          : 'px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition';
+      });
+
+      els.shaderSelect.addEventListener('change', e => {
+        applyShaderMode(e.target.value);
+      });
+
+      function updateLightingAndShadow() {
+        const lightVal = parseFloat(els.lightSlider.value);
+        const shadowVal = parseFloat(els.shadowSlider.value);
+        dirLight1.intensity = lightVal;
+        shadowMat.opacity = shadowVal;
+        // Deeper shadow reduces ambient fill slightly for stronger self-shadow contrast
+        hemiLight.intensity = Math.max(0.15, lightVal * (0.95 - shadowVal * 0.45));
+      }
+
+      els.lightSlider.addEventListener('input', e => {
+        els.lightVal.textContent = parseFloat(e.target.value).toFixed(1);
+        updateLightingAndShadow();
+      });
+
+      els.shadowSlider.addEventListener('input', e => {
+        els.shadowVal.textContent = parseFloat(e.target.value).toFixed(2);
+        updateLightingAndShadow();
+      });
+
+      els.fovSlider.addEventListener('input', e => {
+        const fov = parseInt(e.target.value, 10);
+        els.fovVal.textContent = fov + '°';
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      });
+
+      els.modelInfoToggle.addEventListener('click', () => {
+        const isHidden = els.modelInfoBody.classList.toggle('hidden');
+        els.modelInfoToggle.setAttribute('aria-expanded', String(!isHidden));
+        els.modelInfoChevron.classList.toggle('rotate-180', !isHidden);
+      });
+
+      function setBgColor(hex) {
+        scene.background = new THREE.Color(hex);
+        els.bgColorPicker.value = hex;
+      }
+
+      document.querySelectorAll('.bg-preset').forEach(btn => {
+        btn.addEventListener('click', () => setBgColor(btn.getAttribute('data-bg')));
+      });
+      els.bgColorPicker.addEventListener('input', e => setBgColor(e.target.value));
+
+      function setLightColor(hex) {
+        els.lightColorPicker.value = hex;
+        if (currentShaderMode === 'pbr') {
+          dirLight1.color.set(hex);
+        }
+      }
+      document.querySelectorAll('.light-preset').forEach(btn => {
+        btn.addEventListener('click', () => setLightColor(btn.getAttribute('data-light')));
+      });
+      els.lightColorPicker.addEventListener('input', e => setLightColor(e.target.value));
+
+      els.animSelect.addEventListener('change', e => {
+        playAnimationIndex(parseInt(e.target.value, 10));
+      });
+
+      els.animPlayBtn.addEventListener('click', () => {
+        if (!activeAction) return;
+        isAnimPlaying = !isAnimPlaying;
+        activeAction.paused = !isAnimPlaying;
+        els.animPlayBtn.textContent = isAnimPlaying ? 'Jeda' : 'Putar';
+      });
+
+      els.screenshotBtn.addEventListener('click', () => {
+        if (!currentRoot) {
+          showToast('Muat model 3D terlebih dahulu');
+          return;
+        }
+        const dispW = Math.max(1, host.clientWidth);
+        const dispH = Math.max(1, host.clientHeight);
+        const resVal = els.pngResSelect.value;
+        const prevPixelRatio = renderer.getPixelRatio();
+
+        let exportW = dispW;
+        let exportH = dispH;
+        if (resVal !== 'screen') {
+          const targetW = parseInt(resVal, 10) || 2560;
+          const aspect = dispH / dispW;
+          exportW = targetW;
+          exportH = Math.max(1, Math.round(targetW * aspect));
+        }
+
+        const prevBg = scene.background;
+        const prevGrid = gridHelper.visible;
+        const prevShadowPlane = shadowPlane.visible;
+
+        scene.background = null;
+        gridHelper.visible = false;
+        shadowPlane.visible = false;
+
+        renderer.setPixelRatio(1);
+        renderer.setSize(exportW, exportH, false);
+        camera.aspect = exportW / exportH;
+        camera.updateProjectionMatrix();
+
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear();
+        renderer.render(scene, camera);
+
+        const dataUrl = renderer.domElement.toDataURL('image/png');
+
+        // Restore viewport size & scene state
+        renderer.setPixelRatio(prevPixelRatio);
+        renderer.setSize(dispW, dispH, false);
+        camera.aspect = dispW / dispH;
+        camera.updateProjectionMatrix();
+
+        scene.background = prevBg;
+        gridHelper.visible = prevGrid;
+        shadowPlane.visible = prevShadowPlane;
+        renderer.render(scene, camera);
+
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = 'model-3d-' + exportW + 'px.png';
+        a.click();
+        showToast('PNG transparan (' + exportW + 'x' + exportH + ' px) disimpan');
+      });
+
+      // Drag & Drop
+      viewportWrap.addEventListener('dragover', e => {
+        e.preventDefault();
+        dropOverlay.classList.remove('hidden');
+      });
+      viewportWrap.addEventListener('dragleave', e => {
+        if (!viewportWrap.contains(e.relatedTarget)) {
+          dropOverlay.classList.add('hidden');
+        }
+      });
+      viewportWrap.addEventListener('drop', e => {
+        e.preventDefault();
+        dropOverlay.classList.add('hidden');
+        if (e.dataTransfer && e.dataTransfer.files) {
+          handleFiles(e.dataTransfer.files);
+        }
+      });
+
+      function handleResize() {
+        const w = host.clientWidth;
+        const h = Math.max(1, host.clientHeight);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      }
+      window.addEventListener('resize', handleResize);
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = clock.getDelta();
+        if (mixer && isAnimPlaying) mixer.update(dt);
+        controls.update();
+        renderer.render(scene, camera);
+      }
+
+      window.onload = function () {
+        handleResize();
+        animate();
+      };
+    })();
+  </script>
+</body>
+</html>
