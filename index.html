@@ -892,9 +892,56 @@
         renderer.render(scene, camera);
       }
 
+function loadModelFromUrl(rawUrl) {
+        if (!rawUrl) return;
+
+        // Ambil nama file dari URL untuk label badge di pojok kiri atas
+        let label = 'Model dari URL';
+        try {
+          const parsed = new URL(rawUrl);
+          const fileName = parsed.pathname.split('/').pop();
+          if (fileName) label = decodeURIComponent(fileName);
+        } catch (e) {
+          // Biarkan label default jika format URL tidak standar
+        }
+
+        statusText.textContent = 'Mengunduh ' + label + '...';
+        statusOverlay.classList.remove('hidden');
+
+        const loader = new THREE.GLTFLoader();
+        loader.setCrossOrigin('anonymous');
+
+        loader.load(
+          rawUrl,
+          gltf => {
+            statusOverlay.classList.add('hidden');
+            setModelScene(gltf.scene, label, gltf.animations);
+            showToast('Berhasil memuat ' + label);
+          },
+          xhr => {
+            if (xhr.lengthComputable) {
+              const percent = Math.round((xhr.loaded / xhr.total) * 100);
+              statusText.textContent = 'Mengunduh ' + label + ' (' + percent + '%)...';
+            }
+          },
+          err => {
+            statusOverlay.classList.add('hidden');
+            showToast('Gagal memuat model dari URL. Pastikan link raw & publik.');
+            console.error('Error loading GLB from URL:', err);
+          }
+        );
+      }
+
       window.onload = function () {
         handleResize();
         animate();
+
+        // Cek apakah ada parameter ?assetUrl= atau ?url= di address bar
+        const urlParams = new URLSearchParams(window.location.search);
+        const assetUrl = urlParams.get('assetUrl') || urlParams.get('url');
+        if (assetUrl) {
+          loadModelFromUrl(assetUrl);
+        }
       };
     })();
   </script>
