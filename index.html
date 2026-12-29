@@ -15,232 +15,298 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    body {
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
     }
     canvas {
       display: block;
       outline: none;
     }
+    /* Vertical N-panel tab labels (Blender style) */
+    .n-tab {
+      writing-mode: vertical-rl;
+      text-orientation: mixed;
+      transform: rotate(180deg);
+    }
+    /* Subtle compact scrollbar inside side panel */
+    .panel-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .panel-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .panel-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 9999px;
+    }
+    .panel-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.45);
+    }
   </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
-  <div class="max-w-7xl mx-auto px-4 py-5 flex flex-col gap-4 min-h-screen">
-    <!-- Header -->
-    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-      <div>
-        <div class="flex items-center gap-2.5 flex-wrap">
-          <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white">Renderlite</h1>
-          <span class="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-[11px] font-medium text-slate-300">by OIRAVEN</span>
-        </div>
-        <p class="text-xs sm:text-sm text-slate-400 mt-0.5">Unggah atau seret file <span class="font-mono text-slate-300">.glb</span> / <span class="font-mono text-slate-300">.gltf</span> untuk pratinjau 3D interaktif langsung di browser.</p>
+<body class="bg-slate-950 text-slate-100 antialiased">
+  <!-- Fullscreen 3D Viewport Wrapper -->
+  <div id="viewportWrap" class="relative w-screen h-screen overflow-hidden bg-slate-900">
+    <!-- WebGL Canvas Host -->
+    <div id="canvasHost" class="absolute inset-0 w-full h-full"></div>
+
+    <!-- Floating Compact Top Bar (Title + Upload + Save PNG) -->
+    <header class="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+      <!-- Left: Brand + Model Badge -->
+      <div class="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950/75 backdrop-blur-md border border-slate-800/90 shadow-lg">
+        <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-none">Renderlite</h1>
+        <span class="px-1.5 py-0.5 rounded bg-slate-800/90 border border-slate-700/80 text-[10px] font-medium text-slate-300 leading-none">by OIRAVEN</span>
+        <span class="hidden sm:inline-block h-3.5 w-px bg-slate-700/80 mx-0.5"></span>
+        <span id="modelNameBadge" class="hidden sm:inline-block max-w-[180px] md:max-w-[240px] truncate text-[11px] font-medium text-slate-300" title="Belum ada model">
+          Belum ada model
+        </span>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <label for="fileInput" class="cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs sm:text-sm font-semibold transition shadow-sm">
-          <span>Pilih File GLB / GLTF</span>
+
+      <!-- Right: Action Buttons -->
+      <div class="pointer-events-auto flex items-center gap-1.5">
+        <label for="fileInput" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold transition shadow-lg">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path d="M9.25 13.25a.75.75 0 001.5 0V4.636l2.955 3.129a.75.75 0 001.09-1.03l-4.25-4.5a.75.75 0 00-1.09 0l-4.25 4.5a.75.75 0 101.09 1.03L9.25 4.636v8.614z" />
+            <path d="M3.5 12.75a.75.75 0 00-1.5 0v2.5A2.75 2.75 0 004.75 18h10.5A2.75 2.75 0 0018 15.25v-2.5a.75.75 0 00-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5z" />
+          </svg>
+          <span>Upload GLB</span>
         </label>
         <input id="fileInput" type="file" accept=".glb,.gltf,.bin,.png,.jpg,.jpeg,.webp" multiple class="hidden" />
-        <button id="screenshotBtn" type="button" class="px-3.5 py-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs sm:text-sm font-medium text-slate-200 transition">
-          Simpan PNG (Transparan)
+        <button id="screenshotBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-700/90 bg-slate-950/75 hover:bg-slate-800/90 backdrop-blur-md text-xs font-medium text-slate-100 transition shadow-lg">
+          <svg class="w-3.5 h-3.5 text-sky-400" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" d="M1 8a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 018.07 3h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0016.07 6H17a2 2 0 012 2v7a2 2 0 01-2 2H3a2 2 0 01-2-2V8zm13.5 3a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0zM10 14a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd" />
+          </svg>
+          <span>Simpan PNG</span>
         </button>
       </div>
     </header>
 
-    <!-- Main Workspace -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1">
-      <!-- 3D Viewport -->
-      <div class="lg:col-span-9 flex flex-col">
-        <div id="viewportWrap" class="relative w-full h-[420px] sm:h-[540px] lg:h-[620px] rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden shadow-xl">
-          <div id="canvasHost" class="w-full h-full"></div>
+    <!-- Bottom-left Controls Hint + Mobile Model Name -->
+    <div class="absolute bottom-3 left-3 z-10 pointer-events-none flex flex-col gap-1.5">
+      <div class="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-950/65 backdrop-blur-md border border-slate-800/80 text-[10px] text-slate-300">
+        <span>Kiri: Putar</span>
+        <span class="text-slate-600">•</span>
+        <span>Scroll: Zoom</span>
+        <span class="text-slate-600">•</span>
+        <span>Kanan: Geser</span>
+        <span class="text-slate-600">•</span>
+        <span><kbd class="px-1 py-0.5 rounded bg-slate-800 text-slate-200 font-mono text-[9px]">N</kbd> Panel</span>
+      </div>
+      <div class="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-950/55 backdrop-blur-md border border-slate-800/60 text-[10px] text-slate-400 w-fit">
+        <span>Renderlite</span>
+        <span class="text-slate-600">•</span>
+        <span class="font-mono">Beta 1.4</span>
+      </div>
+    </div>
 
-          <!-- Top-left Model Badge -->
-          <div class="absolute top-3 left-3 pointer-events-none flex flex-wrap items-center gap-2">
-            <span id="modelNameBadge" class="px-3 py-1.5 rounded-lg bg-slate-950/75 backdrop-blur-md border border-slate-800 text-xs font-medium text-slate-200">
-              Belum ada model
-            </span>
+    <!-- Empty State Overlay -->
+    <div id="emptyStateOverlay" class="absolute inset-0 z-10 flex items-center justify-center p-6 pointer-events-none">
+      <div class="bg-slate-950/75 backdrop-blur-md border border-slate-800 rounded-2xl px-6 py-5 max-w-xs text-center pointer-events-auto shadow-2xl">
+        <p class="text-sm font-semibold text-white">Belum ada model 3D dimuat</p>
+        <p class="text-xs text-slate-400 mt-1.5">Seret file <span class="font-mono text-slate-300">.glb</span> / <span class="font-mono text-slate-300">.gltf</span> ke layar ini, atau klik tombol di bawah.</p>
+        <label for="fileInput" class="mt-4 inline-flex items-center justify-center px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold cursor-pointer transition">
+          Pilih File GLB / GLTF
+        </label>
+      </div>
+    </div>
+
+    <!-- Drag & Drop Overlay -->
+    <div id="dropOverlay" class="hidden absolute inset-0 z-40 bg-sky-500/20 backdrop-blur-sm border-2 border-dashed border-sky-400 flex items-center justify-center p-6">
+      <div class="bg-slate-950/90 px-6 py-4 rounded-2xl border border-sky-400/50 text-center">
+        <p class="text-base font-semibold text-white">Lepaskan file .glb atau .gltf di sini</p>
+        <p class="text-xs text-slate-400 mt-1">Untuk .gltf dengan file eksternal (.bin/tekstur), seret semua filenya bersamaan.</p>
+      </div>
+    </div>
+
+    <!-- Loading / Status Overlay -->
+    <div id="statusOverlay" class="hidden absolute inset-0 z-30 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-6">
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl px-5 py-4 max-w-md text-center">
+        <p id="statusText" class="text-sm font-medium text-slate-100">Memuat model 3D...</p>
+      </div>
+    </div>
+
+    <!-- Blender-style Collapsible Right Side Panel (N-Panel) -->
+    <aside id="blenderSidebar" class="absolute right-2.5 top-16 bottom-3 z-20 flex items-start pointer-events-none" aria-label="Panel Kontrol">
+      <!-- Expandable Drawer -->
+      <div id="sidePanelDrawer" class="pointer-events-auto w-[256px] max-h-full flex flex-col bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-l-xl rounded-br-xl shadow-2xl overflow-hidden transition-all duration-150">
+        <!-- Drawer Header -->
+        <div class="flex items-center justify-between px-3 py-2 border-b border-slate-800/90 bg-slate-950/50 shrink-0">
+          <div class="flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+            <h2 id="panelTitle" class="text-[11px] font-semibold uppercase tracking-wider text-slate-200">Tampilan</h2>
           </div>
+          <button id="collapsePanelBtn" type="button" title="Tutup Panel (N)" aria-label="Tutup Panel" class="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd" />
+            </svg>
+          </button>
+        </div>
 
-          <!-- Bottom-left Controls Hint -->
-          <div class="absolute bottom-3 left-3 pointer-events-none hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-950/70 backdrop-blur-md border border-slate-800 text-[11px] text-slate-300">
-            <span>Klik kiri + seret: Putar</span>
-            <span class="text-slate-600">•</span>
-            <span>Scroll: Zoom</span>
-            <span class="text-slate-600">•</span>
-            <span>Klik kanan + seret: Geser</span>
-          </div>
+        <!-- Drawer Scrollable Body -->
+        <div class="panel-scroll overflow-y-auto p-3 space-y-3 text-xs">
+          <!-- CATEGORY 1: TAMPILAN (Viewport & Camera) -->
+          <div id="tab-view" data-panel="view" class="tab-pane space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-medium text-slate-400">Kontrol Viewport</span>
+              <button id="resetCamBtn" type="button" class="text-[11px] font-medium text-sky-400 hover:text-sky-300 transition">Reset Kamera</button>
+            </div>
 
-          <!-- Empty State Overlay -->
-          <div id="emptyStateOverlay" class="absolute inset-0 z-10 flex items-center justify-center p-6 pointer-events-none">
-            <div class="bg-slate-950/80 backdrop-blur-md border border-slate-800 rounded-2xl px-6 py-5 max-w-sm text-center pointer-events-auto shadow-lg">
-              <p class="text-sm font-semibold text-white">Belum ada model 3D dimuat</p>
-              <p class="text-xs text-slate-400 mt-1.5">Seret file <span class="font-mono text-slate-300">.glb</span> atau <span class="font-mono text-slate-300">.gltf</span> ke area ini, atau klik tombol di bawah untuk memilih file.</p>
-              <label for="fileInput" class="mt-4 inline-flex items-center justify-center px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold cursor-pointer transition">
-                Pilih File GLB / GLTF
-              </label>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="autoRotateBtn" type="button" class="px-2 py-1.5 rounded-lg border border-slate-700/90 bg-slate-800/80 hover:bg-slate-800 text-[11px] font-medium text-slate-200 transition">
+                Putar: Mati
+              </button>
+              <button id="wireframeBtn" type="button" class="px-2 py-1.5 rounded-lg border border-slate-700/90 bg-slate-800/80 hover:bg-slate-800 text-[11px] font-medium text-slate-200 transition">
+                Wireframe: Mati
+              </button>
+              <button id="shadowBtn" type="button" class="px-2 py-1.5 rounded-lg border border-sky-500/50 bg-sky-500/15 text-[11px] font-medium text-sky-300 transition">
+                Bayangan: Aktif
+              </button>
+              <button id="gridBtn" type="button" class="px-2 py-1.5 rounded-lg border border-sky-500/50 bg-sky-500/15 text-[11px] font-medium text-sky-300 transition">
+                Grid: Aktif
+              </button>
+            </div>
+
+            <div class="pt-1 border-t border-slate-800/80">
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-slate-400">Field of View (FOV)</span>
+                <span id="fovVal" class="font-mono text-slate-200">45°</span>
+              </div>
+              <input id="fovSlider" type="range" min="15" max="90" step="1" value="45" class="w-full h-1.5 accent-sky-400 cursor-pointer" />
+            </div>
+
+            <div class="pt-1 border-t border-slate-800/80">
+              <span class="text-[11px] text-slate-400 block mb-1.5">Latar Belakang</span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-bg="#0F172A" class="bg-preset w-6 h-6 rounded-md border-2 border-sky-400 bg-[#0F172A]" title="Gelap"></button>
+                <button type="button" data-bg="#334155" class="bg-preset w-6 h-6 rounded-md border border-slate-600 bg-[#334155]" title="Abu-abu"></button>
+                <button type="button" data-bg="#F1F5F9" class="bg-preset w-6 h-6 rounded-md border border-slate-600 bg-[#F1F5F9]" title="Terang"></button>
+                <button type="button" data-bg="#CDE6E3" class="bg-preset w-6 h-6 rounded-md border border-slate-600 bg-[#CDE6E3]" title="Pantone P 121-2 U"></button>
+                <input id="bgColorPicker" type="color" value="#0F172A" aria-label="Warna latar kustom" class="w-7 h-6 rounded-md bg-transparent border border-slate-700 cursor-pointer ml-auto" />
+              </div>
             </div>
           </div>
 
-          <!-- Drag & Drop Overlay -->
-          <div id="dropOverlay" class="hidden absolute inset-0 z-20 bg-sky-500/20 backdrop-blur-sm border-2 border-dashed border-sky-400 rounded-2xl flex items-center justify-center p-6">
-            <div class="bg-slate-950/90 px-6 py-4 rounded-2xl border border-sky-400/50 text-center">
-              <p class="text-base font-semibold text-white">Lepaskan file .glb atau .gltf di sini</p>
-              <p class="text-xs text-slate-400 mt-1">Untuk .gltf dengan file eksternal (.bin/tekstur), seret semua filenya bersamaan.</p>
+          <!-- CATEGORY 2: SHADING (Shader, Lighting & PNG Export) -->
+          <div id="tab-shading" data-panel="shading" class="tab-pane space-y-3 hidden">
+            <div>
+              <label for="shaderSelect" class="text-[11px] text-slate-400 block mb-1">Mode Shader</label>
+              <select id="shaderSelect" class="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-sky-500">
+                <option value="pbr">PBR Studio (Default)</option>
+                <option value="clay">Clay / Matte (Fokus Shadow)</option>
+                <option value="toon">Toon / Cel Shader</option>
+                <option value="normal">Normal Shader</option>
+              </select>
+            </div>
+
+            <div id="pbrLightColorWrap">
+              <span class="text-[11px] text-slate-400 block mb-1">Warna Lighting (PBR)</span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-light="#FFFBEB" class="light-preset w-5 h-5 rounded border border-slate-600 bg-[#FFFBEB]" title="Warm Studio"></button>
+                <button type="button" data-light="#FFFFFF" class="light-preset w-5 h-5 rounded border border-slate-600 bg-[#FFFFFF]" title="Netral"></button>
+                <button type="button" data-light="#DBEAFE" class="light-preset w-5 h-5 rounded border border-slate-600 bg-[#DBEAFE]" title="Cool Daylight"></button>
+                <button type="button" data-light="#FED7AA" class="light-preset w-5 h-5 rounded border border-slate-600 bg-[#FED7AA]" title="Golden"></button>
+                <button type="button" data-light="#CDE6E3" class="light-preset w-5 h-5 rounded border border-slate-600 bg-[#CDE6E3]" title="Mint"></button>
+                <input id="lightColorPicker" type="color" value="#FFFBEB" aria-label="Warna lighting PBR Studio" class="w-7 h-5 rounded bg-transparent border border-slate-700 cursor-pointer ml-auto" />
+              </div>
+            </div>
+
+            <div class="pt-1 border-t border-slate-800/80 space-y-2.5">
+              <div>
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="text-slate-400">Intensitas Cahaya</span>
+                  <span id="lightVal" class="font-mono text-slate-200">1.2</span>
+                </div>
+                <input id="lightSlider" type="range" min="0.2" max="3" step="0.1" value="1.2" class="w-full h-1.5 accent-sky-400 cursor-pointer" />
+              </div>
+
+              <div>
+                <div class="flex justify-between text-[11px] mb-1">
+                  <span class="text-slate-400">Intensitas Bayangan</span>
+                  <span id="shadowVal" class="font-mono text-slate-200">0.45</span>
+                </div>
+                <input id="shadowSlider" type="range" min="0" max="1" step="0.05" value="0.45" class="w-full h-1.5 accent-sky-400 cursor-pointer" />
+              </div>
+            </div>
+
+            <div class="pt-1 border-t border-slate-800/80">
+              <label for="pngResSelect" class="text-[11px] text-slate-400 block mb-1">Resolusi Ekspor PNG</label>
+              <select id="pngResSelect" class="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-sky-500">
+                <option value="2560" selected>Tinggi — 2K (2560 px)</option>
+                <option value="3840">Ultra — 4K (3840 px)</option>
+                <option value="1920">Full HD (1920 px)</option>
+                <option value="screen">Sesuai Layar (1x)</option>
+              </select>
             </div>
           </div>
 
-          <!-- Error / Loading Overlay -->
-          <div id="statusOverlay" class="hidden absolute inset-0 z-10 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-6">
-            <div class="bg-slate-900 border border-slate-700 rounded-2xl px-5 py-4 max-w-md text-center">
-              <p id="statusText" class="text-sm font-medium text-slate-100">Memuat model 3D...</p>
+          <!-- CATEGORY 3: MODEL (Animation & Statistics) -->
+          <div id="tab-model" data-panel="model" class="tab-pane space-y-3 hidden">
+            <!-- Animation Section -->
+            <div id="animSection" class="space-y-2 pb-2.5 border-b border-slate-800/80 hidden">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-medium text-slate-400">Animasi Model</span>
+                <button id="animPlayBtn" type="button" class="text-[11px] font-semibold text-sky-400 hover:text-sky-300">Jeda</button>
+              </div>
+              <select id="animSelect" class="w-full rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-sky-500"></select>
+            </div>
+
+            <div id="noAnimHint" class="text-[11px] text-slate-500 pb-2 border-b border-slate-800/80">
+              Tidak ada animasi pada model ini.
+            </div>
+
+            <!-- Model Statistics -->
+            <div class="space-y-1.5">
+              <span class="text-[11px] font-medium text-slate-400 block mb-1">Statistik Geometri</span>
+              <div class="flex justify-between gap-2 text-[11px] py-0.5 border-b border-slate-800/50">
+                <span class="text-slate-400">Mesh</span>
+                <span id="statMeshes" class="font-mono font-semibold text-slate-100">0</span>
+              </div>
+              <div class="flex justify-between gap-2 text-[11px] py-0.5 border-b border-slate-800/50">
+                <span class="text-slate-400">Vertex</span>
+                <span id="statVertices" class="font-mono font-semibold text-slate-100">0</span>
+              </div>
+              <div class="flex justify-between gap-2 text-[11px] py-0.5 border-b border-slate-800/50">
+                <span class="text-slate-400">Triangle</span>
+                <span id="statTriangles" class="font-mono font-semibold text-slate-100">0</span>
+              </div>
+              <div class="flex justify-between gap-2 text-[11px] py-0.5 border-b border-slate-800/50">
+                <span class="text-slate-400">Material</span>
+                <span id="statMaterials" class="font-mono font-semibold text-slate-100">0</span>
+              </div>
+              <div class="flex justify-between gap-2 text-[11px] py-0.5">
+                <span class="text-slate-400">Animasi</span>
+                <span id="statAnims" class="font-mono font-semibold text-slate-100">0</span>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Sidebar Controls -->
-      <aside class="lg:col-span-3 flex flex-col gap-4">
-        <!-- Camera & Display -->
-        <section class="bg-slate-900 rounded-2xl border border-slate-800 p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Tampilan &amp; Kamera</h2>
-            <button id="resetCamBtn" type="button" class="text-xs font-medium text-sky-400 hover:text-sky-300">Reset Kamera</button>
-          </div>
-
-          <div class="grid grid-cols-2 gap-2">
-            <button id="autoRotateBtn" type="button" class="px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition">
-              Putar: Mati
-            </button>
-            <button id="wireframeBtn" type="button" class="px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition">
-              Wireframe: Mati
-            </button>
-            <button id="shadowBtn" type="button" class="px-3 py-2 rounded-xl border border-sky-500/50 bg-sky-500/15 text-xs font-medium text-sky-300 transition">
-              Bayangan: Aktif
-            </button>
-            <button id="gridBtn" type="button" class="px-3 py-2 rounded-xl border border-sky-500/50 bg-sky-500/15 text-xs font-medium text-sky-300 transition">
-              Grid: Aktif
-            </button>
-          </div>
-
-          <div>
-            <label for="shaderSelect" class="text-xs text-slate-400 block mb-1.5">Mode Shader</label>
-            <select id="shaderSelect" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500">
-              <option value="pbr">PBR Studio (Default)</option>
-              <option value="clay">Clay / Matte (Fokus Shadow)</option>
-              <option value="toon">Toon / Cel Shader</option>
-              <option value="normal">Normal Shader</option>
-            </select>
-          </div>
-
-          <div id="pbrLightColorWrap">
-            <span class="text-xs text-slate-400 block mb-1.5">Warna Lighting (PBR Studio)</span>
-            <div class="flex items-center gap-2">
-              <button type="button" data-light="#FFFBEB" class="light-preset w-6 h-6 rounded-md border border-slate-600 bg-[#FFFBEB]" title="Warm Studio"></button>
-              <button type="button" data-light="#FFFFFF" class="light-preset w-6 h-6 rounded-md border border-slate-600 bg-[#FFFFFF]" title="Netral"></button>
-              <button type="button" data-light="#DBEAFE" class="light-preset w-6 h-6 rounded-md border border-slate-600 bg-[#DBEAFE]" title="Cool Daylight"></button>
-              <button type="button" data-light="#FED7AA" class="light-preset w-6 h-6 rounded-md border border-slate-600 bg-[#FED7AA]" title="Golden"></button>
-              <button type="button" data-light="#CDE6E3" class="light-preset w-6 h-6 rounded-md border border-slate-600 bg-[#CDE6E3]" title="Mint"></button>
-              <input id="lightColorPicker" type="color" value="#FFFBEB" aria-label="Warna lighting PBR Studio" class="w-8 h-6 rounded-md bg-transparent border border-slate-700 cursor-pointer ml-auto" />
-            </div>
-          </div>
-
-          <div>
-            <div class="flex justify-between text-xs mb-1.5">
-              <span class="text-slate-400">Intensitas Cahaya</span>
-              <span id="lightVal" class="font-mono text-slate-200">1.2</span>
-            </div>
-            <input id="lightSlider" type="range" min="0.2" max="3" step="0.1" value="1.2" class="w-full accent-sky-400 cursor-pointer" />
-          </div>
-
-          <div>
-            <div class="flex justify-between text-xs mb-1.5">
-              <span class="text-slate-400">Intensitas Bayangan</span>
-              <span id="shadowVal" class="font-mono text-slate-200">0.45</span>
-            </div>
-            <input id="shadowSlider" type="range" min="0" max="1" step="0.05" value="0.45" class="w-full accent-sky-400 cursor-pointer" />
-          </div>
-
-          <div>
-            <div class="flex justify-between text-xs mb-1.5">
-              <span class="text-slate-400">Field of View (FOV)</span>
-              <span id="fovVal" class="font-mono text-slate-200">45°</span>
-            </div>
-            <input id="fovSlider" type="range" min="15" max="90" step="1" value="45" class="w-full accent-sky-400 cursor-pointer" />
-          </div>
-
-          <div>
-            <span class="text-xs text-slate-400 block mb-2">Latar Belakang</span>
-            <div class="flex items-center gap-2">
-              <button type="button" data-bg="#0F172A" class="bg-preset w-7 h-7 rounded-lg border-2 border-sky-400 bg-[#0F172A]" title="Gelap"></button>
-              <button type="button" data-bg="#334155" class="bg-preset w-7 h-7 rounded-lg border border-slate-600 bg-[#334155]" title="Abu-abu"></button>
-              <button type="button" data-bg="#F1F5F9" class="bg-preset w-7 h-7 rounded-lg border border-slate-600 bg-[#F1F5F9]" title="Terang"></button>
-              <button type="button" data-bg="#CDE6E3" class="bg-preset w-7 h-7 rounded-lg border border-slate-600 bg-[#CDE6E3]" title="Pantone P 121-2 U"></button>
-              <input id="bgColorPicker" type="color" value="#0F172A" aria-label="Warna latar kustom" class="w-8 h-7 rounded-lg bg-transparent border border-slate-700 cursor-pointer ml-auto" />
-            </div>
-          </div>
-
-          <div>
-            <label for="pngResSelect" class="text-xs text-slate-400 block mb-1.5">Resolusi Ekspor PNG</label>
-            <select id="pngResSelect" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500">
-              <option value="2560" selected>Tinggi — 2K (2560 px)</option>
-              <option value="3840">Ultra — 4K (3840 px)</option>
-              <option value="1920">Full HD (1920 px)</option>
-              <option value="screen">Sesuai Layar (1x)</option>
-            </select>
-          </div>
-        </section>
-
-        <!-- Animation Controls -->
-        <section id="animSection" class="bg-slate-900 rounded-2xl border border-slate-800 p-4 space-y-2.5 hidden">
-          <div class="flex items-center justify-between">
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Animasi Model</h2>
-            <button id="animPlayBtn" type="button" class="text-xs font-semibold text-sky-400 hover:text-sky-300">Jeda</button>
-          </div>
-          <select id="animSelect" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500"></select>
-        </section>
-
-        <!-- Model Stats (Collapsible, Collapsed by Default) -->
-        <section class="bg-slate-900 rounded-2xl border border-slate-800 p-4">
-          <button id="modelInfoToggle" type="button" aria-expanded="false" class="w-full flex items-center justify-between text-left group">
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 group-hover:text-slate-200 transition">Informasi Model</h2>
-            <svg id="modelInfoChevron" class="w-4 h-4 text-slate-400 transition-transform duration-200" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
-            </svg>
-          </button>
-          <div id="modelInfoBody" class="space-y-2 text-xs pt-3 hidden">
-            <div class="flex justify-between gap-2">
-              <span class="text-slate-400">Mesh</span>
-              <span id="statMeshes" class="font-mono font-semibold text-slate-100">0</span>
-            </div>
-            <div class="flex justify-between gap-2">
-              <span class="text-slate-400">Vertex</span>
-              <span id="statVertices" class="font-mono font-semibold text-slate-100">0</span>
-            </div>
-            <div class="flex justify-between gap-2">
-              <span class="text-slate-400">Triangle</span>
-              <span id="statTriangles" class="font-mono font-semibold text-slate-100">0</span>
-            </div>
-            <div class="flex justify-between gap-2">
-              <span class="text-slate-400">Material</span>
-              <span id="statMaterials" class="font-mono font-semibold text-slate-100">0</span>
-            </div>
-            <div class="flex justify-between gap-2">
-              <span class="text-slate-400">Animasi</span>
-              <span id="statAnims" class="font-mono font-semibold text-slate-100">0</span>
-            </div>
-          </div>
-        </section>
-      </aside>
-    </div>
-
-    <!-- Footer -->
-    <footer class="pt-2 pb-1 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-      <span>Renderlite — by <span class="text-slate-300 font-medium">OIRAVEN</span></span>
-      <span class="font-mono text-slate-400">Beta 1.4</span>
-    </footer>
+      <!-- Vertical Tab Strip (Blender N-Panel Tabs) -->
+      <nav id="sideTabRail" class="pointer-events-auto flex flex-col gap-1 -ml-px" aria-label="Kategori Panel">
+        <button type="button" data-tab="view" data-title="Tampilan" title="Tampilan &amp; Kamera"
+          class="side-tab-btn n-tab px-1.5 py-3 rounded-r-lg border border-l-0 border-sky-500/60 bg-slate-900/95 text-[10px] font-semibold tracking-wider text-sky-300 shadow-lg transition">
+          Tampilan
+        </button>
+        <button type="button" data-tab="shading" data-title="Shading" title="Shader, Lighting &amp; Ekspor PNG"
+          class="side-tab-btn n-tab px-1.5 py-3 rounded-r-lg border border-l-0 border-slate-700/80 bg-slate-950/75 hover:bg-slate-800/90 text-[10px] font-semibold tracking-wider text-slate-400 hover:text-slate-100 shadow-lg transition">
+          Shading
+        </button>
+        <button type="button" data-tab="model" data-title="Model" title="Animasi &amp; Informasi Model"
+          class="side-tab-btn n-tab px-1.5 py-3 rounded-r-lg border border-l-0 border-slate-700/80 bg-slate-950/75 hover:bg-slate-800/90 text-[10px] font-semibold tracking-wider text-slate-400 hover:text-slate-100 shadow-lg transition">
+          Model
+        </button>
+      </nav>
+    </aside>
   </div>
 
   <!-- Toast -->
-  <div id="toast" class="fixed bottom-5 right-5 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200 bg-slate-800 border border-slate-700 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg">
+  <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200 bg-slate-800/95 backdrop-blur border border-slate-700 text-white text-xs font-medium px-4 py-2 rounded-xl shadow-lg">
     Siap
   </div>
 
@@ -274,6 +340,7 @@
         fovVal: document.getElementById('fovVal'),
         bgColorPicker: document.getElementById('bgColorPicker'),
         animSection: document.getElementById('animSection'),
+        noAnimHint: document.getElementById('noAnimHint'),
         animSelect: document.getElementById('animSelect'),
         animPlayBtn: document.getElementById('animPlayBtn'),
         statMeshes: document.getElementById('statMeshes'),
@@ -281,12 +348,78 @@
         statTriangles: document.getElementById('statTriangles'),
         statMaterials: document.getElementById('statMaterials'),
         statAnims: document.getElementById('statAnims'),
-        modelInfoToggle: document.getElementById('modelInfoToggle'),
-        modelInfoBody: document.getElementById('modelInfoBody'),
-        modelInfoChevron: document.getElementById('modelInfoChevron'),
+        sidePanelDrawer: document.getElementById('sidePanelDrawer'),
+        panelTitle: document.getElementById('panelTitle'),
+        collapsePanelBtn: document.getElementById('collapsePanelBtn'),
         toast: document.getElementById('toast')
       };
 
+      // --- Blender-style Collapsible Side Panel (3 Categories) ---
+      const tabButtons = document.querySelectorAll('.side-tab-btn');
+      const tabPanes = document.querySelectorAll('.tab-pane');
+      let isPanelOpen = true;
+      let activeTab = 'view';
+
+      const ACTIVE_TAB_CLASSES = 'side-tab-btn n-tab px-1.5 py-3 rounded-r-lg border border-l-0 border-sky-500/60 bg-slate-900/95 text-[10px] font-semibold tracking-wider text-sky-300 shadow-lg transition';
+      const INACTIVE_TAB_CLASSES = 'side-tab-btn n-tab px-1.5 py-3 rounded-r-lg border border-l-0 border-slate-700/80 bg-slate-950/75 hover:bg-slate-800/90 text-[10px] font-semibold tracking-wider text-slate-400 hover:text-slate-100 shadow-lg transition';
+      const COLLAPSED_TAB_CLASSES = 'side-tab-btn n-tab px-1.5 py-3 rounded-lg border border-slate-700/80 bg-slate-950/75 hover:bg-slate-800/90 text-[10px] font-semibold tracking-wider text-slate-300 hover:text-white shadow-lg transition';
+
+      function renderPanelState() {
+        if (isPanelOpen) {
+          els.sidePanelDrawer.classList.remove('hidden');
+        } else {
+          els.sidePanelDrawer.classList.add('hidden');
+        }
+        tabPanes.forEach(pane => {
+          pane.classList.toggle('hidden', pane.getAttribute('data-panel') !== activeTab);
+        });
+        tabButtons.forEach(btn => {
+          const isCurrent = btn.getAttribute('data-tab') === activeTab;
+          if (!isPanelOpen) {
+            btn.className = COLLAPSED_TAB_CLASSES;
+          } else {
+            btn.className = isCurrent ? ACTIVE_TAB_CLASSES : INACTIVE_TAB_CLASSES;
+            if (isCurrent) {
+              els.panelTitle.textContent = btn.getAttribute('data-title') || activeTab;
+            }
+          }
+          btn.setAttribute('aria-pressed', String(isPanelOpen && isCurrent));
+        });
+      }
+
+      tabButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const targetTab = btn.getAttribute('data-tab');
+          if (isPanelOpen && activeTab === targetTab) {
+            isPanelOpen = false;
+          } else {
+            activeTab = targetTab;
+            isPanelOpen = true;
+          }
+          renderPanelState();
+        });
+      });
+
+      els.collapsePanelBtn.addEventListener('click', () => {
+        isPanelOpen = false;
+        renderPanelState();
+      });
+
+      // Shortcut: press "N" to toggle side panel (just like Blender)
+      window.addEventListener('keydown', e => {
+        if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+          if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+          isPanelOpen = !isPanelOpen;
+          renderPanelState();
+        }
+      });
+
+      // Start collapsed or open? Open on desktop, collapsed on small screens
+      isPanelOpen = window.innerWidth >= 768;
+      renderPanelState();
+
+      // --- Three.js Scene Setup ---
       const scene = new THREE.Scene();
       scene.background = new THREE.Color('#0F172A');
 
@@ -447,6 +580,9 @@
       let toastTimer = null;
       const clock = new THREE.Clock();
 
+      const TOGGLE_ON_CLASS = 'px-2 py-1.5 rounded-lg border border-sky-500/50 bg-sky-500/15 text-[11px] font-medium text-sky-300 transition';
+      const TOGGLE_OFF_CLASS = 'px-2 py-1.5 rounded-lg border border-slate-700/90 bg-slate-800/80 hover:bg-slate-800 text-[11px] font-medium text-slate-200 transition';
+
       function showToast(msg) {
         els.toast.textContent = msg;
         els.toast.classList.remove('opacity-0', 'translate-y-2');
@@ -488,7 +624,6 @@
         const size = box.getSize(new THREE.Vector3());
         const center = box.getCenter(new THREE.Vector3());
 
-        // Center model on X/Z and place bottom on Y=0
         object.position.x -= center.x;
         object.position.z -= center.z;
         object.position.y -= box.min.y;
@@ -506,7 +641,6 @@
         camera.position.set(dist * 0.75, targetY + dist * 0.45, dist * 0.95);
         controls.update();
 
-        // Fit shadow frustum & ground plane to model scale
         const shadowExtent = Math.max(maxDim * 1.4, 2);
         dirLight1.position.set(shadowExtent * 1.2, shadowExtent * 1.8, shadowExtent * 1.3);
         dirLight1.target.position.set(0, targetY, 0);
@@ -564,9 +698,7 @@
           });
         }
         els.wireframeBtn.textContent = enabled ? 'Wireframe: Aktif' : 'Wireframe: Mati';
-        els.wireframeBtn.className = enabled
-          ? 'px-3 py-2 rounded-xl border border-sky-500/50 bg-sky-500/15 text-xs font-medium text-sky-300 transition'
-          : 'px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition';
+        els.wireframeBtn.className = enabled ? TOGGLE_ON_CLASS : TOGGLE_OFF_CLASS;
       }
 
       function updateStats(root, animList) {
@@ -602,9 +734,11 @@
         els.animSelect.innerHTML = '';
         if (animations.length === 0) {
           els.animSection.classList.add('hidden');
+          els.noAnimHint.classList.remove('hidden');
           return;
         }
         els.animSection.classList.remove('hidden');
+        els.noAnimHint.classList.add('hidden');
         mixer = new THREE.AnimationMixer(root);
         animations.forEach((clip, idx) => {
           const opt = document.createElement('option');
@@ -643,6 +777,7 @@
         updateStats(root, animList);
         setupAnimations(root, animList);
         els.modelNameBadge.textContent = label;
+        els.modelNameBadge.title = label;
         els.emptyStateOverlay.classList.add('hidden');
       }
 
@@ -707,9 +842,7 @@
       els.autoRotateBtn.addEventListener('click', () => {
         controls.autoRotate = !controls.autoRotate;
         els.autoRotateBtn.textContent = controls.autoRotate ? 'Putar: Aktif' : 'Putar: Mati';
-        els.autoRotateBtn.className = controls.autoRotate
-          ? 'px-3 py-2 rounded-xl border border-sky-500/50 bg-sky-500/15 text-xs font-medium text-sky-300 transition'
-          : 'px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition';
+        els.autoRotateBtn.className = controls.autoRotate ? TOGGLE_ON_CLASS : TOGGLE_OFF_CLASS;
       });
 
       els.wireframeBtn.addEventListener('click', () => {
@@ -722,18 +855,14 @@
         dirLight1.castShadow = isShadowEnabled;
         shadowPlane.visible = isShadowEnabled;
         els.shadowBtn.textContent = isShadowEnabled ? 'Bayangan: Aktif' : 'Bayangan: Mati';
-        els.shadowBtn.className = isShadowEnabled
-          ? 'px-3 py-2 rounded-xl border border-sky-500/50 bg-sky-500/15 text-xs font-medium text-sky-300 transition'
-          : 'px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition';
+        els.shadowBtn.className = isShadowEnabled ? TOGGLE_ON_CLASS : TOGGLE_OFF_CLASS;
       });
 
       els.gridBtn.addEventListener('click', () => {
         isGridVisible = !isGridVisible;
         gridHelper.visible = isGridVisible;
         els.gridBtn.textContent = isGridVisible ? 'Grid: Aktif' : 'Grid: Mati';
-        els.gridBtn.className = isGridVisible
-          ? 'px-3 py-2 rounded-xl border border-sky-500/50 bg-sky-500/15 text-xs font-medium text-sky-300 transition'
-          : 'px-3 py-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-200 transition';
+        els.gridBtn.className = isGridVisible ? TOGGLE_ON_CLASS : TOGGLE_OFF_CLASS;
       });
 
       els.shaderSelect.addEventListener('change', e => {
@@ -745,7 +874,6 @@
         const shadowVal = parseFloat(els.shadowSlider.value);
         dirLight1.intensity = lightVal;
         shadowMat.opacity = shadowVal;
-        // Deeper shadow reduces ambient fill slightly for stronger self-shadow contrast
         hemiLight.intensity = Math.max(0.15, lightVal * (0.95 - shadowVal * 0.45));
       }
 
@@ -766,15 +894,16 @@
         camera.updateProjectionMatrix();
       });
 
-      els.modelInfoToggle.addEventListener('click', () => {
-        const isHidden = els.modelInfoBody.classList.toggle('hidden');
-        els.modelInfoToggle.setAttribute('aria-expanded', String(!isHidden));
-        els.modelInfoChevron.classList.toggle('rotate-180', !isHidden);
-      });
-
       function setBgColor(hex) {
         scene.background = new THREE.Color(hex);
         els.bgColorPicker.value = hex;
+        document.querySelectorAll('.bg-preset').forEach(btn => {
+          const isMatch = btn.getAttribute('data-bg').toLowerCase() === hex.toLowerCase();
+          btn.classList.toggle('border-2', isMatch);
+          btn.classList.toggle('border-sky-400', isMatch);
+          btn.classList.toggle('border', !isMatch);
+          btn.classList.toggle('border-slate-600', !isMatch);
+        });
       }
 
       document.querySelectorAll('.bg-preset').forEach(btn => {
@@ -842,7 +971,6 @@
 
         const dataUrl = renderer.domElement.toDataURL('image/png');
 
-        // Restore viewport size & scene state
         renderer.setPixelRatio(prevPixelRatio);
         renderer.setSize(dispW, dispH, false);
         camera.aspect = dispW / dispH;
@@ -860,7 +988,7 @@
         showToast('PNG transparan (' + exportW + 'x' + exportH + ' px) disimpan');
       });
 
-      // Drag & Drop
+      // Drag & Drop across entire fullscreen viewport
       viewportWrap.addEventListener('dragover', e => {
         e.preventDefault();
         dropOverlay.classList.remove('hidden');
@@ -895,18 +1023,15 @@
         renderer.render(scene, camera);
       }
 
-function loadModelFromUrl(rawUrl) {
+      function loadModelFromUrl(rawUrl) {
         if (!rawUrl) return;
 
-        // Ambil nama file dari URL untuk label badge di pojok kiri atas
         let label = 'Model dari URL';
         try {
           const parsed = new URL(rawUrl);
           const fileName = parsed.pathname.split('/').pop();
           if (fileName) label = decodeURIComponent(fileName);
-        } catch (e) {
-          // Biarkan label default jika format URL tidak standar
-        }
+        } catch (e) {}
 
         statusText.textContent = 'Mengunduh ' + label + '...';
         statusOverlay.classList.remove('hidden');
@@ -939,7 +1064,6 @@ function loadModelFromUrl(rawUrl) {
         handleResize();
         animate();
 
-        // Cek apakah ada parameter ?assetUrl= atau ?url= di address bar
         const urlParams = new URLSearchParams(window.location.search);
         const assetUrl = urlParams.get('assetUrl') || urlParams.get('url');
         if (assetUrl) {
